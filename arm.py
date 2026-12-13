@@ -52,6 +52,61 @@ def fk(theta1, theta2):
     return (x, y)
 
 
+# ik is the reverse of fk: given a target (x, y), find the joint angles.
+def ik(x, y):
+    """
+    Inverse kinematics for a 2-link planar arm.
+
+    Parameters:
+    x, y : float
+        Target position of the end effector.
+
+    Returns:
+    list of two (theta1, theta2) tuples, in radians:
+        [elbow-up solution (theta2 >= 0), elbow-down solution (theta2 <= 0)].
+        At the edge of the workspace both solutions are the same.
+
+    Raises:
+    ValueError
+        If the target is outside the reachable workspace.
+    """
+    # Squared distance from the base to the target: r^2 = x^2 + y^2.
+    # We never need r itself, only r^2, so we skip the square root.
+    r_squared = x**2 + y**2
+
+    # Law of cosines on the triangle (base, elbow, target) with sides
+    # L1, L2 and r gives the cosine of the elbow angle theta2.
+    c = (r_squared - L1**2 - L2**2) / (2 * L1 * L2)
+
+    # A cosine must lie in [-1, 1]. If it doesn't, the triangle can't exist:
+    #   c > 1  -> target too far   (r > L1 + L2)
+    #   c < -1 -> target too close (r < |L1 - L2|)
+    # The tiny tolerance 1e-9 lets points exactly on the edge through,
+    # despite floating-point rounding (e.g. 1.0000000000000002).
+    if abs(c) > 1 + 1e-9:
+        raise ValueError(f"Target ({x}, {y}) is out of reach")
+
+    # Clip c into [-1, 1] so np.arccos never gets a value like 1.0000000002
+    # from rounding (it would return NaN = "not a number").
+    c = np.clip(c, -1.0, 1.0)
+
+    # arccos gives the positive angle; the negative one works too (the
+    # elbow bent the other way). That +/- is why there are two solutions.
+    theta2_options = (np.arccos(c), -np.arccos(c))
+
+    solutions = []
+    for theta2 in theta2_options:
+        # Shoulder angle = direction to the target minus the angle that
+        # link 2 adds relative to link 1. arctan2(y, x) uses the signs of
+        # both inputs, so it returns the correct angle in all 4 quadrants
+        # (plain arctan(y / x) can't tell (1, 1) from (-1, -1)).
+        theta1 = np.arctan2(y, x) - np.arctan2(L2 * np.sin(theta2),
+                                               L1 + L2 * np.cos(theta2))
+        solutions.append((theta1, theta2))
+
+    return solutions
+
+
 # draw_arm takes the joint angles and shows a picture of the arm.
 # It returns nothing; its job is the side effect of opening a plot window.
 def draw_arm(theta1, theta2):
